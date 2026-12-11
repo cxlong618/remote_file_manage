@@ -1,18 +1,21 @@
 # 构建阶段
-FROM node:18-alpine as builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
 # 复制依赖文件
-COPY package*.json ./
+COPY package.json package-lock.json ./
 
 # 安装依赖
-RUN npm install
+RUN npm ci
 
 # 复制源代码
-COPY . .
+COPY index.html vite.config.ts tsconfig.json tsconfig.node.json ./
+COPY src ./src
 
 # 构建应用
+ARG VITE_API_URL=/api
+ENV VITE_API_URL=${VITE_API_URL}
 RUN npm run build
 
 # 生产阶段

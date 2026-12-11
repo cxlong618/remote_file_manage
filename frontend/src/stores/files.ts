@@ -8,6 +8,7 @@ export const useFilesStore = defineStore('files', () => {
   const files = ref<FileInfo[]>([])
   const parentPath = ref<string | null>(null)
   const loading = ref(false)
+  let listRequest: AbortController | undefined
 
   // 批量选择状态
   const selectedFiles = ref<FileInfo[]>([])
@@ -26,9 +27,13 @@ export const useFilesStore = defineStore('files', () => {
 
   // 加载文件列表
   const loadFiles = async (path: string = '') => {
+    listRequest?.abort()
+    const request = new AbortController()
+    listRequest = request
     loading.value = true
     try {
-      const response = await getFileList(path)
+      const response = await getFileList(path, request.signal)
+      if (request.signal.aborted) return false
       currentPath.value = response.current_path
       files.value = response.files
       parentPath.value = response.parent_path ?? null
@@ -36,10 +41,13 @@ export const useFilesStore = defineStore('files', () => {
       clearSelection()
       return true
     } catch (error) {
-      console.error('加载文件列表失败:', error)
+      if (!request.signal.aborted) console.error('加载文件列表失败:', error)
       return false
     } finally {
-      loading.value = false
+      if (listRequest === request) {
+        listRequest = undefined
+        loading.value = false
+      }
     }
   }
 

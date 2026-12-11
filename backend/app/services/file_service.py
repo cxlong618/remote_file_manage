@@ -2,8 +2,12 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 from datetime import datetime
 import aiofiles
+import errno
 import os
 import shutil
+import stat
+import tempfile
+import zipfile
 
 from ..models.file import FileInfo
 from ..utils.path import validate_path, get_relative_path, is_safe_path, resolve_browser_path
@@ -21,7 +25,7 @@ async def list_files(path: str = "") -> List[FileInfo]:
     Returns:
         文件信息列表
     """
-    # 验证并获取完整路径
+    root = Path(settings.root_path).resolve()
     full_path = validate_path(path, settings.root_path)
 
     if not full_path.exists():
@@ -35,6 +39,8 @@ async def list_files(path: str = "") -> List[FileInfo]:
     # 遍历目录
     for item in full_path.iterdir():
         try:
+            if not is_safe_path(item, root):
+                continue
             # 获取文件信息
             stat = item.stat()
             is_dir = item.is_dir()
@@ -48,7 +54,7 @@ async def list_files(path: str = "") -> List[FileInfo]:
 
             file_info = FileInfo(
                 name=item.name,
-                path=get_relative_path(item, Path(settings.root_path)),
+                path=item.relative_to(root).as_posix(),
                 is_dir=is_dir,
                 size=stat.st_size if not is_dir else 0,
                 modified_time=datetime.fromtimestamp(stat.st_mtime),
@@ -56,7 +62,7 @@ async def list_files(path: str = "") -> List[FileInfo]:
                 is_previewable=is_file_previewable
             )
             files.append(file_info)
-        except (PermissionError, OSError) as e:
+        except (OSError, RuntimeError):
             # 跳过无权限访问的文件
             continue
 
@@ -105,33 +111,21 @@ async def get_file_info(path: str, current_path: Optional[str] = None) -> FileIn
     )
 
 
-async def delete_file(path: str) -> bool:
-    """
-    删除文件或目录
+def _remove_entry(path: Path) -> None:
+    if path.is_symlink() or not path.is_dir():
+        path.unlink()
+    else:
+        shutil.rmtree(path)
 
-    Args:
-        path: 相对于根目录的路径
 
-    Returns:
-        是否成功
-    """
-    full_path = validate_path(path, settings.root_path)
-
-    if not full_path.exists():
-        raise FileNotFoundError(f"文件不存在: {path}")
-
-    if full_path == Path(settings.root_path):
+def delete_file(path: str) -> bool:
+    """删除目录项，保留符号链接指向的数据。"""
+    full_path = validate_path(path, settings.root_path, follow_final_symlink=False)
+    if full_path == Path(settings.root_path).resolve():
         raise PermissionError("不能删除根目录")
 
-    try:
-        if full_path.is_dir():
-            import shutil
-            shutil.rmtree(full_path)
-        else:
-            full_path.unlink()
-        return True
-    except Exception as e:
-        raise Exception(f"删除失败: {str(e)}")
+    _remove_entry(full_path)
+    return True
 
 
 async def read_text_file(file_path: str, max_size: int = 10 * 1024 * 1024) -> str:
@@ -150,22 +144,24 @@ async def read_text_file(file_path: str, max_size: int = 10 * 1024 * 1024) -> st
     if not full_path.exists():
         raise FileNotFoundError(f"文件不存在: {file_path}")
 
-    if full_path.is_dir():
-        raise ValueError("不能读取目录")
+    if not full_path.is_file():
+        raise ValueError("只能预览普通文件")
 
     # 检查文件大小
     if full_path.stat().st_size > max_size:
         raise ValueError(f"文件过大（超过 {max_size // (1024*1024)}MB）")
 
+    async with aiofiles.open(full_path, mode="rb") as f:
+        content = await f.read(max_size + 1)
+    if len(content) > max_size:
+        raise ValueError(f"文件过大（超过 {max_size // (1024 * 1024)} MB）")
+
     try:
-        async with aiofiles.open(full_path, mode='r', encoding='utf-8') as f:
-            return await f.read()
+        return content.decode("utf-8")
     except UnicodeDecodeError:
-        # 尝试其他编码
         try:
-            async with aiofiles.open(full_path, mode='r', encoding='gbk') as f:
-                return await f.read()
-        except:
+            return content.decode("gbk")
+        except UnicodeDecodeError:
             raise ValueError("无法解码文件内容")
 
 
@@ -191,163 +187,148 @@ def get_parent_path(path: str) -> Optional[str]:
     return parent.as_posix()
 
 
-async def batch_delete_files(paths: List[str]) -> Tuple[int, int, List[str]]:
-    """
-    批量删除文件
-
-    Args:
-        paths: 相对于根目录的文件路径列表
-
-    Returns:
-        (成功删除数量, 失败数量, 错误信息列表)
-    """
+def batch_delete_files(paths: List[str]) -> Tuple[int, int, List[str]]:
+    """批量删除文件及目录并记录逐项错误。"""
     deleted = 0
-    failed = 0
     errors = []
 
     for path in paths:
         try:
-            full_path = validate_path(path, settings.root_path)
-
-            if not full_path.exists():
-                failed += 1
-                errors.append(f"{path}: 文件不存在")
-                continue
-
-            if full_path == Path(settings.root_path):
-                failed += 1
-                errors.append(f"{path}: 不能删除根目录")
-                continue
-
-            if full_path.is_dir():
-                shutil.rmtree(full_path)
-            else:
-                full_path.unlink()
+            delete_file(path)
             deleted += 1
-        except PermissionError:
-            failed += 1
-            errors.append(f"{path}: 权限不足")
-        except Exception as e:
-            failed += 1
-            errors.append(f"{path}: {str(e)}")
+        except FileNotFoundError:
+            errors.append(f"{path}: 文件不存在")
+        except (OSError, ValueError) as e:
+            errors.append(f"{path}: {e}")
 
-    return deleted, failed, errors
+    return deleted, len(errors), errors
 
 
-async def batch_move_files(paths: List[str], target_path: str, overwrite: bool = False) -> Tuple[int, int, List[str]]:
-    """
-    批量移动文件
+def _move_entry(source: Path, target: Path, overwrite: bool) -> None:
+    if source == target:
+        raise ValueError("源路径和目标路径相同")
+    if target.is_relative_to(source) or source.is_relative_to(target):
+        raise ValueError("源路径和目标路径相互包含")
 
-    Args:
-        paths: 相对于根目录的文件路径列表
-        target_path: 目标目录路径（相对于根目录）
-        overwrite: 是否覆盖已存在的文件
+    backup = None
+    if os.path.lexists(target):
+        if not overwrite:
+            raise FileExistsError("目标位置已存在同名文件")
+        backup_dir = Path(tempfile.mkdtemp(dir=target.parent))
+        backup = backup_dir / target.name
+        try:
+            target.rename(backup)
+        except OSError:
+            backup_dir.rmdir()
+            raise
 
-    Returns:
-        (成功移动数量, 失败数量, 错误信息列表)
-    """
+    copied = False
+    try:
+        try:
+            source.rename(target)
+        except OSError as e:
+            if e.errno != errno.EXDEV:
+                raise
+            with tempfile.TemporaryDirectory(dir=target.parent) as staging:
+                staged = Path(staging) / source.name
+                if source.is_dir() and not source.is_symlink():
+                    shutil.copytree(source, staged, symlinks=True)
+                else:
+                    shutil.copy2(source, staged, follow_symlinks=False)
+                staged.rename(target)
+                copied = True
+    except Exception:
+        if backup is not None:
+            backup.rename(target)
+            backup.parent.rmdir()
+        raise
+
+    if backup is not None:
+        shutil.rmtree(backup.parent)
+    if copied:
+        # 跨盘复制完整后才能清理源文件，清理失败时保留已复制的数据。
+        _remove_entry(source)
+
+
+def batch_move_files(paths: List[str], target_path: str, overwrite: bool = False) -> Tuple[int, int, List[str]]:
+    """批量移动目录项并记录逐项错误。"""
+    root = Path(settings.root_path).resolve()
     moved = 0
-    failed = 0
     errors = []
 
     try:
-        target_full_path = validate_path(target_path, settings.root_path)
+        target_dir = validate_path(target_path, settings.root_path)
+        if not target_dir.exists():
+            return 0, len(paths), [f"目标目录不存在: {target_path}"]
+        if not target_dir.is_dir():
+            return 0, len(paths), [f"目标不是目录: {target_path}"]
+    except (OSError, ValueError) as e:
+        return 0, len(paths), [f"目标目录错误: {e}"]
 
-        if not target_full_path.exists():
-            failed = len(paths)
-            errors.append(f"目标目录不存在: {target_path}")
-            return moved, failed, errors
+    for path in paths:
+        try:
+            source = validate_path(path, settings.root_path, follow_final_symlink=False)
+            if source == root:
+                raise PermissionError("不能移动根目录")
+            if not os.path.lexists(source):
+                raise FileNotFoundError("源文件不存在")
+            _move_entry(source, target_dir / source.name, overwrite)
+            moved += 1
+        except (OSError, ValueError) as e:
+            errors.append(f"{path}: {e}")
 
-        if not target_full_path.is_dir():
-            failed = len(paths)
-            errors.append(f"目标不是目录: {target_path}")
-            return moved, failed, errors
+    return moved, len(errors), errors
 
-        for path in paths:
-            try:
-                source_path = validate_path(path, settings.root_path)
 
-                if not source_path.exists():
-                    failed += 1
-                    errors.append(f"{path}: 源文件不存在")
-                    continue
+class ArchiveTooLargeError(ValueError):
+    """归档内容超过下载上限。"""
 
-                target_file_path = target_full_path / source_path.name
 
-                # 检查目标是否已存在
-                if target_file_path.exists():
-                    if not overwrite:
-                        failed += 1
-                        errors.append(f"{path}: 目标位置已存在同名文件")
+def _archive_entries(path: Path):
+    if not path.is_dir():
+        yield path
+        return
+
+    for directory, subdirectories, filenames in os.walk(path, followlinks=False):
+        parent = Path(directory)
+        if os.name == "nt":
+            # Windows 目录联接不一定被 os.walk 视为符号链接。
+            subdirectories[:] = [
+                name for name in subdirectories
+                if getattr((parent / name).lstat(), "st_reparse_tag", 0) != stat.IO_REPARSE_TAG_MOUNT_POINT
+            ]
+        yield from (parent / name for name in filenames)
+
+
+def create_download_archive(
+    paths: List[Path], *, include_directory_name: bool = True
+) -> Tuple[Path, int]:
+    """将管理根目录内的普通文件写入临时 ZIP。"""
+    root = Path(settings.root_path).resolve()
+    max_size = 500 * 1024 * 1024
+    total_size = 0
+    file_count = 0
+    complete = False
+    temp_archive = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    zip_path = Path(temp_archive.name)
+    try:
+        with temp_archive, zipfile.ZipFile(temp_archive, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in paths:
+                is_dir = path.is_dir()
+                base = path if is_dir and not include_directory_name else path.parent
+                for entry in _archive_entries(path):
+                    if entry.is_symlink() or not is_safe_path(entry, root) or not entry.is_file():
                         continue
 
-                    # 覆盖已存在的文件/目录
-                    if target_file_path.is_dir():
-                        shutil.rmtree(target_file_path)
-                    else:
-                        target_file_path.unlink()
+                    total_size += entry.stat().st_size
+                    if total_size > max_size:
+                        raise ArchiveTooLargeError("归档文件总大小超过 500 MB")
 
-                # 执行移动
-                shutil.move(str(source_path), str(target_file_path))
-                moved += 1
-            except PermissionError:
-                failed += 1
-                errors.append(f"{path}: 权限不足")
-            except Exception as e:
-                failed += 1
-                errors.append(f"{path}: {str(e)}")
-
-    except FileNotFoundError:
-        failed = len(paths)
-        errors.append(f"目标目录不存在: {target_path}")
-    except Exception as e:
-        failed = len(paths)
-        errors.append(f"目标目录错误: {str(e)}")
-
-    return moved, failed, errors
-
-
-async def batch_download_files(paths: List[str]) -> Tuple[Path, int]:
-    """
-    批量下载文件（创建ZIP）
-
-    Args:
-        paths: 相对于根目录的文件路径列表
-
-    Returns:
-        (ZIP文件路径, 文件数量)
-    """
-    import zipfile
-    import tempfile
-    import uuid
-
-    # 创建临时ZIP文件
-    temp_dir = Path(tempfile.gettempdir())
-    zip_path = temp_dir / f"batch_download_{uuid.uuid4().hex}.zip"
-
-    file_count = 0
-
-    with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zip_file:
-        for path in paths:
-            try:
-                full_path = validate_path(path, settings.root_path)
-
-                if not full_path.exists():
-                    continue
-
-                if full_path.is_file():
-                    # 添加单个文件
-                    arcname = full_path.name
-                    zip_file.write(full_path, arcname)
+                    archive.write(entry, entry.relative_to(base).as_posix())
                     file_count += 1
-                elif full_path.is_dir():
-                    # 添加整个目录
-                    for file_path in full_path.rglob('*'):
-                        if file_path.is_file():
-                            arcname = Path(full_path.name) / file_path.relative_to(full_path)
-                            zip_file.write(file_path, arcname)
-                            file_count += 1
-            except Exception:
-                continue
+        complete = True
+    finally:
+        if not complete:
+            zip_path.unlink(missing_ok=True)
 
     return zip_path, file_count

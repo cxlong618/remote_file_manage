@@ -56,10 +56,10 @@ cd ..
 echo "🎨 启动前端服务..."
 cd frontend
 
-# 检查 node_modules
-if [ ! -d "node_modules" ]; then
+# 按锁文件安装或更新前端依赖
+if [ ! -f "node_modules/.package-lock.json" ] || [ "package-lock.json" -nt "node_modules/.package-lock.json" ]; then
     echo "安装前端依赖..."
-    npm install -q
+    npm ci --quiet
 fi
 
 # 开发模式启动（后台运行）

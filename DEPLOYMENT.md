@@ -4,9 +4,9 @@
 
 ## 前置要求
 
-- Ubuntu 20.04+
-- Python 3.8+
-- Node.js 16+
+- Ubuntu 22.04+
+- Python 3.10+
+- Node.js 22.12+
 - Nginx（可选，用于生产环境）
 
 ## 方式 1：手动部署
@@ -21,7 +21,7 @@ sudo apt update && sudo apt upgrade -y
 sudo apt install python3 python3-pip python3-venv -y
 
 # 安装 Node.js
-curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install nodejs -y
 
 # 安装 Nginx
@@ -140,7 +140,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
 
         # 支持大文件上传
-        client_max_body_size 100M;
+        client_max_body_size 101M;
     }
 
     # 媒体文件流式传输
@@ -233,18 +233,20 @@ sudo certbot renew --dry-run
 
 ### 构建和启动
 
+先从 `backend/.env.example` 复制出 `backend/.env`，填写 `SECRET_KEY` 和 `PASSWORD`，并在 Compose 文件中设置要挂载的宿主机目录。
+
 ```bash
 # 构建镜像
-docker-compose build
+docker compose --env-file backend/.env build
 
 # 启动服务
-docker-compose up -d
+docker compose --env-file backend/.env up -d
 
 # 查看日志
-docker-compose logs -f
+docker compose --env-file backend/.env logs -f
 
 # 停止服务
-docker-compose down
+docker compose --env-file backend/.env down
 ```
 
 ## 安全加固
@@ -347,7 +349,7 @@ sudo systemctl status remote-file-manager
 增加 Nginx 和后端的文件大小限制：
 
 ```nginx
-client_max_body_size 100M;
+client_max_body_size 101M;
 ```
 
 ## 更新应用

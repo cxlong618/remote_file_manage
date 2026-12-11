@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
+import { useAuthStore } from '@/stores/auth'
 
 // 防止重复跳转的标志
 let isRedirectingToLogin = false
@@ -16,11 +17,11 @@ const api = axios.create({
 
 // 清除认证信息并跳转到登录页
 function clearAuthAndRedirect() {
-  if (isRedirectingToLogin) return
+  const authStore = useAuthStore()
+  if (isRedirectingToLogin || !authStore.isAuthenticated) return
 
   isRedirectingToLogin = true
-  localStorage.removeItem('token')
-  localStorage.removeItem('username')
+  authStore.logout()
 
   // 保存当前路由路径，登录后可以返回
   const currentPath = router.currentRoute.value.path
@@ -57,11 +58,12 @@ api.interceptors.response.use(
     return response
   },
   (error) => {
+    if (axios.isCancel(error)) return Promise.reject(error)
     if (error.response) {
       const detail = error.response.data?.detail
       switch (error.response.status) {
         case 401:
-          clearAuthAndRedirect()
+          if (error.config?.url !== '/auth/login') clearAuthAndRedirect()
           break
         case 403:
           ElMessage.error(typeof detail === 'string' && detail !== 'Not authenticated' ? detail : '没有权限访问')

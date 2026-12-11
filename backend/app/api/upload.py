@@ -2,9 +2,9 @@ from fastapi import APIRouter, HTTPException, status, Depends, UploadFile, File
 from typing import List
 
 from ..models.file import UploadResponse
-from ..services.upload_service import save_upload_file, upload_multiple_files
+from ..services.upload_service import UploadTooLargeError, save_upload_file, upload_multiple_files
 from ..dependencies import get_current_user
-from ..config import settings
+from ..utils.path import PathOutsideRootError
 
 router = APIRouter(prefix="/api/upload", tags=["文件上传"])
 
@@ -21,13 +21,6 @@ async def upload_file(
     - **file**: 要上传的文件
     - **path**: 目标目录（相对于根目录），空字符串表示根目录
     """
-    # 检查文件大小
-    if file.size and file.size > settings.max_upload_size:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"文件过大（最大 {settings.max_upload_size // (1024*1024)}MB）"
-        )
-
     try:
         result = await save_upload_file(file, path)
         return UploadResponse(
@@ -42,6 +35,12 @@ async def upload_file(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
         )
+    except UploadTooLargeError as e:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(e))
+    except (PathOutsideRootError, PermissionError) as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except (NotADirectoryError, ValueError) as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

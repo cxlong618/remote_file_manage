@@ -4,8 +4,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { marked } from 'marked'
-import hljs from 'highlight.js'
+import { Marked, Renderer } from 'marked'
+import DOMPurify from 'dompurify'
+import hljs from 'highlight.js/lib/common'
 import 'highlight.js/styles/github-dark.css'
 
 interface Props {
@@ -14,22 +15,24 @@ interface Props {
 
 const props = defineProps<Props>()
 
-// 配置marked
-marked.setOptions({
-  highlight: function(code, lang) {
-    if (lang && hljs.getLanguage(lang)) {
-      try {
-        return hljs.highlight(code, { language: lang }).value
-      } catch (err) {}
-    }
-    return hljs.highlightAuto(code).value
-  },
-  breaks: true,
-  gfm: true
-})
+const renderer = new Renderer()
+renderer.code = (code, info) => {
+  const language = info?.split(/\s+/, 1)[0]
+  const highlighted = language && hljs.getLanguage(language)
+    ? hljs.highlight(code, { language }).value
+    : hljs.highlightAuto(code).value
+  return `<pre><code class="hljs">${highlighted}</code></pre>`
+}
+
+const markdown = new Marked({ renderer, breaks: true, gfm: true })
 
 const renderedHtml = computed(() => {
-  return marked(props.content)
+  const html = markdown.parse(props.content, { async: false }) as string
+  return DOMPurify.sanitize(html, {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ['style'],
+    FORBID_ATTR: ['style']
+  })
 })
 </script>
 

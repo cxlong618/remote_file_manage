@@ -3,18 +3,15 @@
     v-model="dialogVisible"
     title="上传文件"
     width="600px"
-    @close="handleClose"
+    :close-on-click-modal="!uploading"
+    :close-on-press-escape="!uploading"
+    :show-close="!uploading"
+    @closed="clearFiles"
   >
     <el-upload
-      ref="uploadRef"
       class="upload-demo"
       drag
-      :action="uploadUrl"
-      :headers="uploadHeaders"
-      :on-progress="handleProgress"
-      :on-success="handleSuccess"
-      :on-error="handleError"
-      :before-upload="beforeUpload"
+      :disabled="uploading"
       v-model:file-list="fileList"
       multiple
       :auto-upload="false"
@@ -23,15 +20,10 @@
       <div class="el-upload__text">
         将文件拖到此处，或<em>点击上传</em>
       </div>
-      <template #tip>
-        <div class="el-upload__tip">
-          支持任意格式文件，单个文件不超过 100MB
-        </div>
-      </template>
     </el-upload>
 
     <template #footer>
-      <el-button @click="handleClose">取消</el-button>
+      <el-button :disabled="uploading" @click="dialogVisible = false">关闭</el-button>
       <el-button
         type="primary"
         :loading="uploading"
@@ -47,7 +39,7 @@
 import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { UploadFilled } from '@element-plus/icons-vue'
-import type { UploadInstance, UploadProps, UploadUserFile, UploadRawFile } from 'element-plus'
+import type { UploadUserFile } from 'element-plus'
 import { uploadFile } from '@/api/upload'
 
 interface Props {
@@ -63,7 +55,6 @@ interface Emits {
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
-const uploadRef = ref<UploadInstance>()
 const fileList = ref<UploadUserFile[]>([])
 const uploading = ref(false)
 
@@ -72,80 +63,46 @@ const dialogVisible = computed({
   set: (value) => emit('update:visible', value)
 })
 
-const uploadUrl = computed(() => {
-  return `/api/upload/?path=${encodeURIComponent(props.currentPath)}`
-})
-
-const uploadHeaders = computed(() => {
-  const token = localStorage.getItem('token')
-  return {
-    Authorization: `Bearer ${token}`
-  }
-})
-
-const beforeUpload = (rawFile: UploadRawFile) => {
-  const maxSize = 100 * 1024 * 1024 // 100MB
-  if (rawFile.size > maxSize) {
-    ElMessage.error('文件大小不能超过 100MB')
-    return false
-  }
-  return true
-}
-
-const handleProgress: UploadProps['onProgress'] = (evt) => {
-  console.log('上传进度:', evt.percent)
-}
-
-const handleSuccess = (response: any) => {
-  if (response.success) {
-    ElMessage.success(`${response.file_name} 上传成功`)
-  }
-}
-
-const handleError = (error: any) => {
-  ElMessage.error('上传失败: ' + error.message)
-}
-
 const handleUpload = async () => {
-  if (fileList.value.length === 0) {
+  if (uploading.value) return
+  const pendingFiles = fileList.value.filter(file => file.raw && file.status !== 'success')
+  if (!pendingFiles.length) {
     ElMessage.warning('请选择要上传的文件')
     return
   }
 
   uploading.value = true
-
+  const destination = props.currentPath
+  let uploaded = 0
   try {
-    // 逐个上传，等待每个文件完成后再处理下一个
-    for (const file of fileList.value) {
-      const rawFile = file.raw as File
-      if (!rawFile) continue
+    for (const file of pendingFiles) {
+      if (!file.raw) continue
 
       file.status = 'uploading'
+      file.percentage = 0
       try {
-        await uploadFile(rawFile, props.currentPath, (percent) => {
+        await uploadFile(file.raw, destination, percent => {
           file.percentage = percent
         })
         file.status = 'success'
-      } catch (err: any) {
+        uploaded++
+      } catch {
         file.status = 'fail'
-        throw err
       }
     }
-
-    ElMessage.success('所有文件上传完成')
-    emit('success')
-    handleClose()
-  } catch (error: any) {
-    ElMessage.error('上传失败: ' + error.message)
   } finally {
     uploading.value = false
   }
+
+  if (uploaded) emit('success')
+  if (uploaded === pendingFiles.length) {
+    ElMessage.success('所有文件上传完成')
+    dialogVisible.value = false
+  }
 }
 
-const handleClose = () => {
+const clearFiles = () => {
   fileList.value = []
-  uploadRef.value?.clearFiles()
-  dialogVisible.value = false
 }
 </script>
 
@@ -170,9 +127,4 @@ const handleClose = () => {
   font-style: normal;
 }
 
-.el-upload__tip {
-  margin-top: 12px;
-  font-size: 12px;
-  color: #909399;
-}
 </style>

@@ -115,7 +115,6 @@
     <!-- 文件列表 -->
     <div class="file-list">
       <el-table
-        ref="tableRef"
         :data="filesStore.files"
         v-loading="filesStore.loading"
         style="width: 100%"
@@ -350,14 +349,13 @@ import {
   CopyDocument
 } from '@element-plus/icons-vue'
 import { useFilesStore } from '@/stores/files'
-import { getFileInfo, deleteFile, batchDeleteFiles, batchMoveFiles, batchDownloadFiles } from '@/api/files'
+import { getFileInfo, deleteFile, downloadFile, downloadFolder, batchDeleteFiles, batchMoveFiles, batchDownloadFiles } from '@/api/files'
 import FileUpload from './FileUpload.vue'
 import FilePreview from './FilePreview.vue'
 import { formatFileSize, formatDateTime, getFileIcon } from '@/utils/format'
 import type { FileInfo } from '@/types'
 
 const filesStore = useFilesStore()
-const tableRef = ref()
 const pathInput = ref('')
 const showUploadDialog = ref(false)
 const showPreviewDialog = ref(false)
@@ -514,8 +512,6 @@ const handleCopyPath = async (file: FileInfo) => {
 // 处理下载
 const handleDownload = async (file: FileInfo) => {
   try {
-    const { downloadFile, downloadFolder } = await import('@/api/files')
-
     if (file.is_dir) {
       // 下载文件夹（ZIP）
       ElMessage.info('正在压缩文件夹，请稍候...')
@@ -537,7 +533,7 @@ const handleDownload = async (file: FileInfo) => {
 
 // 批量移动
 const confirmBatchMove = async () => {
-  if (!targetMovePath.value || targetMovePath.value === filesStore.currentPath) {
+  if (batchMoving.value || !targetMovePath.value || targetMovePath.value === filesStore.currentPath) {
     return
   }
 
@@ -546,19 +542,17 @@ const confirmBatchMove = async () => {
     const paths = filesStore.selectedFiles.map(f => f.path)
     const result = await batchMoveFiles(paths, targetMovePath.value, overwriteOnMove.value)
 
-    if (result.success) {
-      ElMessage.success(`成功移动 ${result.moved} 个文件`)
-      if (result.failed > 0) {
-        ElMessage.warning(`${result.failed} 个文件移动失败`)
-      }
-      filesStore.clearSelection()
+    if (result.failed) {
+      ElMessage.warning(`已移动 ${result.moved} 项，失败 ${result.failed} 项。${result.errors[0] || ''}`)
+    } else {
+      ElMessage.success(`成功移动 ${result.moved} 项`)
+    }
+    if (result.moved) {
       showBatchMoveDialog.value = false
       await filesStore.loadFiles(filesStore.currentPath)
-    } else {
-      ElMessage.error('批量移动失败')
     }
-  } catch (error: any) {
-    ElMessage.error(error.response?.data?.detail || error.message || '批量移动失败')
+  } catch (error) {
+    console.error('批量移动失败', error)
   } finally {
     batchMoving.value = false
   }
@@ -566,7 +560,7 @@ const confirmBatchMove = async () => {
 
 // 批量删除
 const confirmBatchDelete = async () => {
-  if (!deleteConfirmed.value) {
+  if (batchDeleting.value || !deleteConfirmed.value) {
     return
   }
 
@@ -575,20 +569,18 @@ const confirmBatchDelete = async () => {
     const paths = filesStore.selectedFiles.map(f => f.path)
     const result = await batchDeleteFiles(paths)
 
-    if (result.success) {
-      ElMessage.success(`成功删除 ${result.deleted} 个文件`)
-      if (result.failed > 0) {
-        ElMessage.warning(`${result.failed} 个文件删除失败`)
-      }
-      filesStore.clearSelection()
+    if (result.failed) {
+      ElMessage.warning(`已删除 ${result.deleted} 项，失败 ${result.failed} 项。${result.errors[0] || ''}`)
+    } else {
+      ElMessage.success(`成功删除 ${result.deleted} 项`)
+    }
+    if (result.deleted) {
       showBatchDeleteDialog.value = false
       deleteConfirmed.value = false
       await filesStore.loadFiles(filesStore.currentPath)
-    } else {
-      ElMessage.error('批量删除失败')
     }
-  } catch (error: any) {
-    ElMessage.error(error.response?.data?.detail || error.message || '批量删除失败')
+  } catch (error) {
+    console.error('批量删除失败', error)
   } finally {
     batchDeleting.value = false
   }

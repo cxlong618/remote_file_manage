@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from datetime import timedelta
 from .security import verify_password, create_access_token, get_password_hash
 from ..config import settings
+from ..dependencies import get_current_user
 
 router = APIRouter(prefix="/api/auth", tags=["认证"])
 
@@ -21,7 +22,7 @@ class UserResponse(BaseModel):
     is_authenticated: bool = True
 
 
-# 延迟哈希密码（避免模块导入时的长度限制问题）
+# 在首次登录时生成密码哈希。
 _hashed_password = None
 
 
@@ -34,7 +35,7 @@ def get_hashed_password():
 
 
 @router.post("/login", response_model=LoginResponse, summary="用户登录")
-async def login(form_data: OAuth2PasswordRequestForm = Depends()):
+def login(form_data: OAuth2PasswordRequestForm = Depends()):
     """
     用户登录接口
 
@@ -70,8 +71,8 @@ async def login(form_data: OAuth2PasswordRequestForm = Depends()):
 
 
 @router.get("/me", response_model=UserResponse, summary="获取当前用户信息")
-async def get_current_user_info():
+async def get_current_user_info(current_user: str = Depends(get_current_user)):
     """
     获取当前认证用户的信息
     """
-    return UserResponse(username=settings.username)
+    return UserResponse(username=current_user)

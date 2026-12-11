@@ -1,13 +1,18 @@
 from pathlib import Path
 
 
-def validate_path(path: str, root_path: str) -> Path:
+class PathOutsideRootError(ValueError):
+    """路径超出管理根目录。"""
+
+
+def validate_path(path: str, root_path: str, *, follow_final_symlink: bool = True) -> Path:
     """
     验证并规范化路径
 
     Args:
         path: 用户提供的路径
         root_path: 根目录路径
+        follow_final_symlink: 是否解析最后一段路径，移动和删除链接时保留链接本身
 
     Returns:
         规范化后的Path对象
@@ -21,20 +26,16 @@ def validate_path(path: str, root_path: str) -> Path:
     if not path or path == "." or path == "/":
         return root
 
-    # 解析用户路径
-    user_path = Path(path)
-
-    # 如果是相对路径，相对于根目录
-    if not user_path.is_absolute():
-        target_path = (root / user_path).resolve()
+    target = root / path
+    if follow_final_symlink or target.name in ("", ".."):
+        target = target.resolve()
     else:
-        target_path = user_path.resolve()
+        target = target.parent.resolve() / target.name
 
-    # 安全检查：确保路径在根目录内
-    if not is_safe_path(target_path, root):
-        raise ValueError(f"访问被拒绝：路径超出允许的范围")
+    if not target.is_relative_to(root):
+        raise PathOutsideRootError("访问被拒绝：路径超出允许的范围")
 
-    return target_path
+    return target
 
 
 def is_safe_path(target_path: Path, root_path: Path) -> bool:

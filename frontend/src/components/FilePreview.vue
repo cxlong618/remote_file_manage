@@ -7,9 +7,10 @@
     destroy-on-close
   >
     <div class="preview-container" v-loading="loading">
+      <el-alert v-if="previewFailed" title="预览加载失败" type="error" :closable="false" />
       <!-- Markdown预览 -->
       <MarkdownViewer
-        v-if="file?.preview_type === 'markdown' && content"
+        v-else-if="file?.preview_type === 'markdown' && content !== null"
         :content="content"
       />
 
@@ -35,7 +36,7 @@
 
       <!-- 文本预览 -->
       <TextViewer
-        v-else-if="file?.preview_type === 'text' && content"
+        v-else-if="file?.preview_type === 'text' && content !== null"
         :content="content"
         :file-name="file?.name"
       />
@@ -55,6 +56,7 @@
       <el-button
         v-if="file?.preview_type !== 'image'"
         type="primary"
+        :loading="downloading"
         @click="handleDownload"
       >
         下载文件
@@ -87,7 +89,9 @@ const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
 const loading = ref(false)
-const content = ref('')
+const downloading = ref(false)
+const previewFailed = ref(false)
+const content = ref<string | null>(null)
 const mediaBlobUrl = ref<string>('')
 
 const dialogVisible = computed({
@@ -95,66 +99,53 @@ const dialogVisible = computed({
   set: (value) => emit('update:visible', value)
 })
 
-// 监听文件变化，加载内容
-watch(() => props.file, async (newFile) => {
-  // 清理旧的 Blob URL
-  if (mediaBlobUrl.value) {
-    window.URL.revokeObjectURL(mediaBlobUrl.value)
-    mediaBlobUrl.value = ''
-  }
+watch([() => props.visible, () => props.file], async ([visible, file], _, onCleanup) => {
+  content.value = null
+  mediaBlobUrl.value = ''
+  previewFailed.value = false
+  loading.value = false
+  if (!visible || !file?.is_previewable) return
 
-  if (newFile && (newFile.preview_type === 'markdown' || newFile.preview_type === 'text')) {
-    await loadContent()
-  } else if (newFile && ['image', 'video', 'audio'].includes(newFile.preview_type || '')) {
-    // 加载媒体文件的 Blob URL
-    await loadMediaBlob()
-  } else {
-    content.value = ''
-  }
-})
-
-// 加载媒体 Blob URL
-const loadMediaBlob = async () => {
-  if (!props.file) return
+  const controller = new AbortController()
+  const { signal } = controller
+  let url = ''
+  onCleanup(() => {
+    controller.abort()
+    if (url) window.URL.revokeObjectURL(url)
+  })
 
   loading.value = true
   try {
-    mediaBlobUrl.value = await getMediaBlobUrl(props.file.path)
-  } catch (error: any) {
-    ElMessage.error(error.response?.data?.detail || error.message || '加载媒体失败')
+    if (file.preview_type === 'markdown' || file.preview_type === 'text') {
+      const response = await previewText(file.path, signal)
+      if (!signal.aborted) content.value = response.content
+    } else {
+      url = await getMediaBlobUrl(file.path, signal)
+      if (signal.aborted) {
+        window.URL.revokeObjectURL(url)
+      } else {
+        mediaBlobUrl.value = url
+      }
+    }
+  } catch {
+    if (!signal.aborted) previewFailed.value = true
   } finally {
-    loading.value = false
+    if (!signal.aborted) loading.value = false
   }
-}
-
-// 加载文本内容
-const loadContent = async () => {
-  if (!props.file) return
-
-  loading.value = true
-  try {
-    const response = await previewText(props.file.path)
-    content.value = response.content
-  } catch (error: any) {
-    ElMessage.error(error.message || '加载文件失败')
-    content.value = ''
-  } finally {
-    loading.value = false
-  }
-}
+}, { immediate: true })
 
 // 下载文件
 const handleDownload = async () => {
   if (!props.file) return
 
   try {
-    loading.value = true
+    downloading.value = true
     await downloadFile(props.file.path, props.file.name)
     ElMessage.success('下载成功')
   } catch (error: any) {
     ElMessage.error(error.response?.data?.detail || error.message || '下载失败')
   } finally {
-    loading.value = false
+    downloading.value = false
   }
 }
 </script>

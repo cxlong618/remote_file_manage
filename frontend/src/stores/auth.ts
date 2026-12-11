@@ -3,26 +3,30 @@ import { ref, computed } from 'vue'
 import { login as apiLogin } from '@/api/auth'
 import type { LoginRequest } from '@/types'
 
-// Token 过期时间（默认24小时，与后端保持一致）
-const TOKEN_EXPIRY_TIME = 24 * 60 * 60 * 1000
+function readTokenExpiry(token: string): number {
+  try {
+    const encoded = token.split('.')[1]
+    const payload = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')))
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : 0
+  } catch {
+    return 0
+  }
+}
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref<string>(localStorage.getItem('token') || '')
   const username = ref<string>(localStorage.getItem('username') || '')
   const loading = ref(false)
-  const loginTime = ref<number>(Number(localStorage.getItem('loginTime') || '0'))
 
   const isAuthenticated = computed(() => !!token.value)
 
   // 检查 token 是否过期
-  const isTokenExpired = computed(() => {
-    if (!loginTime.value) return false
-    return Date.now() - loginTime.value > TOKEN_EXPIRY_TIME
-  })
+  const expiresAt = computed(() => readTokenExpiry(token.value))
+  const isTokenExpired = () => isAuthenticated.value && Date.now() >= expiresAt.value
 
   // 检查认证状态是否有效
   const isAuthValid = computed(() => {
-    return isAuthenticated.value && !isTokenExpired.value
+    return isAuthenticated.value && !isTokenExpired()
   })
 
   // 登录
@@ -32,12 +36,10 @@ export const useAuthStore = defineStore('auth', () => {
       const response = await apiLogin(credentials)
       token.value = response.access_token
       username.value = response.username
-      loginTime.value = Date.now()
 
       // 持久化存储
       localStorage.setItem('token', response.access_token)
       localStorage.setItem('username', response.username)
-      localStorage.setItem('loginTime', String(loginTime.value))
 
       return true
     } catch (error) {
@@ -51,7 +53,6 @@ export const useAuthStore = defineStore('auth', () => {
   const logout = () => {
     token.value = ''
     username.value = ''
-    loginTime.value = 0
     localStorage.removeItem('token')
     localStorage.removeItem('username')
     localStorage.removeItem('loginTime')
@@ -61,7 +62,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   // 清除过期认证信息
   const clearExpiredAuth = () => {
-    if (isTokenExpired.value) {
+    if (isTokenExpired()) {
       logout()
       return true
     }
@@ -72,9 +73,7 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     username,
     loading,
-    loginTime,
     isAuthenticated,
-    isTokenExpired,
     isAuthValid,
     login,
     logout,

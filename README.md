@@ -135,15 +135,17 @@ npm run build
 
 ### 方式 2：使用 Docker
 
+在 `backend/.env` 中填写 `SECRET_KEY` 和 `PASSWORD`，并在 Compose 文件中设置要挂载的宿主机目录。
+
 ```bash
 # 构建并启动所有服务
-docker-compose up -d
+docker compose --env-file backend/.env up -d --build
 
 # 查看日志
-docker-compose logs -f
+docker compose --env-file backend/.env logs -f
 
 # 停止服务
-docker-compose down
+docker compose --env-file backend/.env down
 ```
 
 ## 配置说明

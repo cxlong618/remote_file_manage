@@ -1,9 +1,10 @@
 import api from './index'
 import type { FileListResponse, FileInfo } from '@/types'
 
-export const getFileList = async (path: string = ''): Promise<FileListResponse> => {
+export const getFileList = async (path: string = '', signal?: AbortSignal): Promise<FileListResponse> => {
   const response = await api.get<FileListResponse>('/files/list', {
-    params: { path }
+    params: { path },
+    signal
   })
   return response.data
 }
@@ -60,9 +61,10 @@ export const batchDownloadFiles = async (paths: string[], zipName: string = 'dow
   window.URL.revokeObjectURL(url)
 }
 
-export const previewText = async (path: string): Promise<{ content: string }> => {
+export const previewText = async (path: string, signal?: AbortSignal): Promise<{ content: string }> => {
   const response = await api.get<{ content: string }>('/files/preview/text', {
-    params: { path }
+    params: { path },
+    signal
   })
   return response.data
 }
@@ -117,10 +119,11 @@ export const downloadFolder = async (path: string, fileName: string) => {
 /**
  * 获取媒体文件的 Blob URL（带认证，用于图片、视频、音频预览）
  */
-export const getMediaBlobUrl = async (path: string): Promise<string> => {
+export const getMediaBlobUrl = async (path: string, signal?: AbortSignal): Promise<string> => {
   const response = await api.get('/files/preview/stream', {
     params: { path },
+    signal,
     responseType: 'blob'
   })
-  return window.URL.createObjectURL(new Blob([response.data]))
+  return window.URL.createObjectURL(response.data)
 }

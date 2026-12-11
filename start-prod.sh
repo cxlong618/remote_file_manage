@@ -12,6 +12,15 @@ if [ ! -f "backend/.env" ]; then
     exit 1
 fi
 
+# 先构建前端，构建失败时保留当前服务状态
+(
+    cd frontend
+    if [ ! -f "node_modules/.package-lock.json" ] || [ "package-lock.json" -nt "node_modules/.package-lock.json" ]; then
+        npm ci
+    fi
+    npm run build
+)
+
 # 启动后端
 echo "📦 启动后端服务..."
 cd backend
@@ -22,6 +31,7 @@ fi
 
 source venv/bin/activate
 pip install -q -r requirements.txt
+mkdir -p logs
 
 # 生产模式启动（不使用 --reload）
 nohup uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4 > logs/backend.log 2>&1 &
@@ -30,16 +40,6 @@ echo "后端 PID: $BACKEND_PID"
 echo $BACKEND_PID > .backend.pid
 
 cd ..
-
-# 构建前端
-echo "🎨 构建前端..."
-cd frontend
-
-if [ ! -d "node_modules" ]; then
-    npm install
-fi
-
-npm run build
 
 echo ""
 echo "✅ 构建完成！"
@@ -65,7 +65,7 @@ server {
     location /api/ {
         proxy_pass http://127.0.0.1:8000;
         proxy_set_header Host $host;
-        client_max_body_size 100M;
+        client_max_body_size 101M;
     }
 }
 EOF

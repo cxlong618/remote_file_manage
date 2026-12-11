@@ -4,9 +4,7 @@ import vue from '@vitejs/plugin-vue'
 export default defineConfig({
   plugins: [vue()],
   resolve: {
-    alias: {
-      '@': '/src'
-    }
+    tsconfigPaths: true
   },
   server: {
     host: '0.0.0.0', // 监听所有网络接口，允许远程访问

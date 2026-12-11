@@ -1,3 +1,5 @@
+import { Box, Document, DocumentCopy, Folder, Headset, Picture, Reading, Tickets, VideoCamera } from '@element-plus/icons-vue'
+
 /**
  * 格式化文件大小
  */
@@ -25,40 +27,40 @@ export const formatDateTime = (dateString: string): string => {
 /**
  * 获取文件图标
  */
-export const getFileIcon = (file: { is_dir: boolean; name: string; preview_type?: string }): string => {
+export const getFileIcon = (file: { is_dir: boolean; name: string; preview_type?: string }) => {
   if (file.is_dir) {
-    return 'Folder'
+    return Folder
   }
 
   const ext = file.name.split('.').pop()?.toLowerCase()
 
   switch (file.preview_type) {
     case 'image':
-      return 'Picture'
+      return Picture
     case 'video':
-      return 'VideoCamera'
+      return VideoCamera
     case 'audio':
-      return 'Headset'
+      return Headset
     case 'markdown':
-      return 'Document'
+      return Document
     case 'text':
-      return 'DocumentCopy'
+      return DocumentCopy
     default:
       // 根据扩展名返回图标
       switch (ext) {
         case 'pdf':
-          return 'Reading'
+          return Reading
         case 'zip':
         case 'rar':
         case '7z':
-          return 'Box'
+          return Box
         case 'js':
         case 'ts':
         case 'py':
         case 'java':
-          return 'Code'
+          return Tickets
         default:
-          return 'Document'
+          return Document
       }
   }
 }
