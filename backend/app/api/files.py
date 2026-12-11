@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, status, Depends
 from fastapi.responses import FileResponse, StreamingResponse
 from pathlib import Path
+from typing import Optional
 import mimetypes
 import os
 
@@ -55,6 +56,12 @@ async def get_file_list(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
         )
+    except NotADirectoryError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except PermissionError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有权限读取该目录")
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -65,20 +72,26 @@ async def get_file_list(
 @router.get("/info", response_model=FileInfo, summary="获取文件信息")
 async def get_info(
     path: str,
+    current_path: Optional[str] = None,
     current_user: str = Depends(get_current_user)
 ):
     """
     获取文件或目录的详细信息
 
     - **path**: 相对于根目录的路径
+    - **current_path**: 快速跳转时所在的目录
     """
     try:
-        return await get_file_info(path)
+        return await get_file_info(path, current_path)
     except FileNotFoundError as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
         )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except PermissionError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有权限读取该路径")
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

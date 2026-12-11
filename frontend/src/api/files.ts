@@ -8,9 +8,9 @@ export const getFileList = async (path: string = ''): Promise<FileListResponse> 
   return response.data
 }
 
-export const getFileInfo = async (path: string): Promise<FileInfo> => {
+export const getFileInfo = async (path: string, currentPath?: string): Promise<FileInfo> => {
   const response = await api.get<FileInfo>('/files/info', {
-    params: { path }
+    params: { path, current_path: currentPath }
   })
   return response.data
 }

@@ -63,7 +63,7 @@
           :icon="Back"
           circle
           title="返回上级"
-          :disabled="!filesStore.parentPath"
+          :disabled="filesStore.parentPath === null"
           @click="filesStore.goBack"
         />
 
@@ -84,7 +84,7 @@
       <div class="path-input">
         <el-input
           v-model="pathInput"
-          placeholder="输入路径快速跳转（~ 代表 root 目录，支持文件路径）"
+          placeholder="输入目录或文件路径，例如 ~/.openclaw"
           @keyup.enter="handlePathInput"
         >
           <template #append>
@@ -350,7 +350,7 @@ import {
   CopyDocument
 } from '@element-plus/icons-vue'
 import { useFilesStore } from '@/stores/files'
-import { deleteFile, batchDeleteFiles, batchMoveFiles, batchDownloadFiles } from '@/api/files'
+import { getFileInfo, deleteFile, batchDeleteFiles, batchMoveFiles, batchDownloadFiles } from '@/api/files'
 import FileUpload from './FileUpload.vue'
 import FilePreview from './FilePreview.vue'
 import { formatFileSize, formatDateTime, getFileIcon } from '@/utils/format'
@@ -416,82 +416,23 @@ const handlePathInput = async () => {
   }
 
   try {
-    // 显示简单提示
-    ElMessage.info('正在解析路径...')
-
-    // 处理路径输入
-    const processedPath = await processPathInput(inputPath)
-
-    if (processedPath.fileToPreview) {
-      // 如果是文件路径，跳转到父目录并预览文件
-      await filesStore.navigateTo(processedPath.directoryPath)
-
-      // 延迟预览，确保文件列表已加载
-      setTimeout(() => {
-        const targetFile = filesStore.files.find(f => f.path === processedPath.fileToPreview)
-        if (targetFile && targetFile.is_previewable) {
-          handlePreview(targetFile)
-          ElMessage.success('已打开文件预览')
-        } else {
-          ElMessage.warning('文件不支持预览或未找到')
-        }
-      }, 500)
-    } else {
-      // 如果是目录路径，直接跳转
-      await filesStore.navigateTo(processedPath.directoryPath)
-      ElMessage.success('已跳转到目标目录')
+    const file = await getFileInfo(inputPath, filesStore.currentPath)
+    const directoryPath = file.is_dir ? file.path : file.path.split('/').slice(0, -1).join('/')
+    const loaded = await filesStore.navigateTo(directoryPath === '.' ? '' : directoryPath)
+    if (!loaded) {
+      return
     }
 
     pathInput.value = ''
-  } catch (error: any) {
-    console.error('路径跳转错误:', error)
-    ElMessage.error(error.response?.data?.detail || error.message || '路径跳转失败')
-  }
-}
-
-/**
- * 处理路径输入，支持：
- * 1. ~ 开头 → 跳转到 root 目录
- * 2. 文件路径 → 跳转到父目录并预览文件
- * 3. 目录路径 → 直接跳转
- */
-const processPathInput = async (inputPath: string): Promise<{
-  directoryPath: string
-  fileToPreview: string | null
-}> => {
-  let path = inputPath
-
-  // 1. 处理 ~ 开头（跳转到 root 目录）
-  if (path.startsWith('~')) {
-    path = path.substring(1).trim()
-    if (path.startsWith('/') || path.startsWith('\\')) {
-      path = path.substring(1)
-    }
-    if (!path) {
-      // 只有 ~，跳转到 root 目录
-      return { directoryPath: 'root', fileToPreview: null }
-    }
-    // ~/xxx 形式，指向 root/xxx
-    path = 'root/' + path
-  }
-
-  // 2. 判断是文件还是目录
-  // 先尝试作为文件路径获取信息
-  try {
-    const { getFileInfo } = await import('@/api/files')
-    const fileInfo = await getFileInfo(path)
-
-    if (fileInfo.is_dir) {
-      // 是目录，直接跳转
-      return { directoryPath: path, fileToPreview: null }
+    if (file.is_dir) {
+      ElMessage.success('已跳转到目标目录')
+    } else if (file.is_previewable) {
+      handlePreview(file)
     } else {
-      // 是文件，跳转到父目录并预览
-      const parentPath = path.includes('/') ? path.substring(0, path.lastIndexOf('/')) : ''
-      return { directoryPath: parentPath, fileToPreview: path }
+      ElMessage.warning('该文件类型不支持预览')
     }
-  } catch (error: any) {
-    // 如果获取文件信息失败，尝试作为目录路径处理
-    return { directoryPath: path, fileToPreview: null }
+  } catch (error) {
+    console.error('路径跳转失败:', error)
   }
 }
 

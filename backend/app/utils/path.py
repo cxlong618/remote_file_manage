@@ -1,6 +1,4 @@
 from pathlib import Path
-from typing import Optional
-import os
 
 
 def validate_path(path: str, root_path: str) -> Path:
@@ -57,6 +55,49 @@ def is_safe_path(target_path: Path, root_path: Path) -> bool:
         return False
 
 
+def resolve_browser_path(path: str, root_path: str, current_path: str) -> Path:
+    """解析快速跳转输入，并将所有候选路径限制在管理根目录内。"""
+    root = Path(root_path).resolve()
+    user_path = Path(path)
+
+    if path.startswith(("./", "../", ".\\", "..\\")) or path in (".", ".."):
+        current = validate_path(current_path, root_path)
+        return validate_path(str(current / user_path), root_path)
+
+    is_home_path = path == "~" or path.startswith(("~/", "~\\"))
+    target = None
+    if is_home_path:
+        home_relative = path[1:].lstrip("/\\")
+    else:
+        target = validate_path(path, root_path)
+        if not user_path.parts or user_path.anchor or target.exists():
+            return target
+
+        # 保留从列表复制的根目录相对路径，找不到时再查当前目录。
+        current = validate_path(current_path, root_path)
+        if current != root:
+            candidate = validate_path(str(current / user_path), root_path)
+            if candidate.exists():
+                return candidate
+
+        if not user_path.parts[0].startswith("."):
+            return target
+        home_relative = path
+
+    home = Path.home()
+    if is_safe_path(home, root):
+        candidate = validate_path(str(home / home_relative), root_path)
+        if candidate.exists():
+            return candidate
+
+    # 兼容原有的 root 目录别名。
+    legacy_target = validate_path(str(root / "root" / home_relative), root_path)
+    if target is None or legacy_target.exists():
+        return legacy_target
+
+    return target
+
+
 def get_relative_path(file_path: Path, root_path: Path) -> str:
     """
     获取相对于根目录的路径
@@ -69,6 +110,6 @@ def get_relative_path(file_path: Path, root_path: Path) -> str:
         相对路径字符串
     """
     try:
-        return str(file_path.resolve().relative_to(root_path.resolve()))
+        return file_path.resolve().relative_to(root_path.resolve()).as_posix()
     except ValueError:
         return str(file_path)

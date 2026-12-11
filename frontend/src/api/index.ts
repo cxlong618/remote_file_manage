@@ -58,21 +58,22 @@ api.interceptors.response.use(
   },
   (error) => {
     if (error.response) {
+      const detail = error.response.data?.detail
       switch (error.response.status) {
         case 401:
           clearAuthAndRedirect()
           break
         case 403:
-          ElMessage.error('没有权限访问')
+          ElMessage.error(typeof detail === 'string' && detail !== 'Not authenticated' ? detail : '没有权限访问')
           break
         case 404:
-          ElMessage.error('请求的资源不存在')
+          ElMessage.error(typeof detail === 'string' && detail !== 'Not Found' ? detail : '请求的资源不存在')
           break
         case 500:
           ElMessage.error('服务器错误')
           break
         default:
-          ElMessage.error(error.response.data?.detail || '请求失败')
+          ElMessage.error(detail || '请求失败')
       }
     } else if (error.request) {
       ElMessage.error('网络错误，请检查连接')

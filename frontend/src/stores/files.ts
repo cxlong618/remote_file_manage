@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { FileInfo, FileListResponse } from '@/types'
+import type { FileInfo } from '@/types'
 import { getFileList } from '@/api/files'
 
 export const useFilesStore = defineStore('files', () => {
@@ -31,11 +31,13 @@ export const useFilesStore = defineStore('files', () => {
       const response = await getFileList(path)
       currentPath.value = response.current_path
       files.value = response.files
-      parentPath.value = response.parent_path || null
+      parentPath.value = response.parent_path ?? null
       // 清空选择状态
       clearSelection()
+      return true
     } catch (error) {
       console.error('加载文件列表失败:', error)
+      return false
     } finally {
       loading.value = false
     }
@@ -43,7 +45,7 @@ export const useFilesStore = defineStore('files', () => {
 
   // 导航到指定路径
   const navigateTo = async (path: string) => {
-    await loadFiles(path)
+    return loadFiles(path)
   }
 
   // 进入目录

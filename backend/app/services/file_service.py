@@ -6,7 +6,7 @@ import os
 import shutil
 
 from ..models.file import FileInfo
-from ..utils.path import validate_path, get_relative_path, is_safe_path
+from ..utils.path import validate_path, get_relative_path, is_safe_path, resolve_browser_path
 from ..utils.preview import get_preview_type, is_previewable
 from ..config import settings
 
@@ -66,20 +66,24 @@ async def list_files(path: str = "") -> List[FileInfo]:
     return files
 
 
-async def get_file_info(path: str) -> FileInfo:
+async def get_file_info(path: str, current_path: Optional[str] = None) -> FileInfo:
     """
     获取文件详细信息
 
     Args:
         path: 相对于根目录的路径
+        current_path: 快速跳转时所在的目录
 
     Returns:
         文件信息
     """
-    full_path = validate_path(path, settings.root_path)
+    if current_path is None:
+        full_path = validate_path(path, settings.root_path)
+    else:
+        full_path = resolve_browser_path(path, settings.root_path, current_path)
 
     if not full_path.exists():
-        raise FileNotFoundError(f"文件不存在: {path}")
+        raise FileNotFoundError(f"文件或目录不存在：{path}")
 
     stat = full_path.stat()
     is_dir = full_path.is_dir()
@@ -184,7 +188,7 @@ def get_parent_path(path: str) -> Optional[str]:
     if parent == Path("."):
         return ""
 
-    return str(parent)
+    return parent.as_posix()
 
 
 async def batch_delete_files(paths: List[str]) -> Tuple[int, int, List[str]]:
